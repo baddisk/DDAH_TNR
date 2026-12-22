@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { createClient } from './supabase/server'
 import type { Profile } from './types'
 
@@ -7,24 +8,49 @@ export type SessionInfo = {
   profile: Profile | null
 }
 
-export async function getSession(): Promise<SessionInfo> {
-  const supabase = await createClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+type AuthState = {
+  supabase: Awaited<ReturnType<typeof createClient>>
+  user: { id: string; email?: string | null } | null
+}
 
+/**
+ * 요청 단위로 캐시되는 인증 상태.
+ * - getUser() 는 매 요청마다 Auth 서버로 왕복하지만,
+ *   getClaims() 는 비대칭 서명 키(JWKS)로 로컬 검증하므로 훨씬 빠릅니다.
+ *   (액세스 토큰이 만료되면 내부 getSession 이 자동으로 갱신을 시도합니다)
+ * - 미들웨어와 레이아웃이 같은 요청에서 공유하지는 않지만(별도 실행 환경),
+ *   레이아웃·페이지·서버 액션 사이에서는 이 캐시로 한 번만 실행됩니다.
+ */
+export const getAuthState = cache(async (): Promise<AuthState> => {
+  const supabase = await createClient()
+  try {
+    const { data, error } = await supabase.auth.getClaims()
+    const claims = !error ? data?.claims : null
+    if (!claims || typeof claims.sub !== 'string') {
+      return { supabase, user: null }
+    }
+    const email = typeof claims.email === 'string' ? claims.email : null
+    return { supabase, user: { id: claims.sub, email } }
+  } catch {
+    return { supabase, user: null }
+  }
+})
+
+/** 요청 단위 캐시: 레이아웃과 페이지가 같은 프로필을 두 번 조회하지 않습니다. */
+export const getProfileById = cache(async (userId: string): Promise<Profile | null> => {
+  const supabase = await createClient()
+  const { data } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle()
+  return (data as Profile | null) ?? null
+})
+
+export const getSession = cache(async (): Promise<SessionInfo> => {
+  const { supabase, user } = await getAuthState()
   if (!user) {
     return { supabase, user: null, profile: null }
   }
-
-  const { data } = await supabase.from('profiles').select('*').eq('id', user.id).maybeSingle()
-
-  return {
-    supabase,
-    user: { id: user.id, email: user.email },
-    profile: (data as Profile | null) ?? null,
-  }
-}
+  const profile = await getProfileById(user.id)
+  return { supabase, user, profile }
+})
 
 /** 서버 액션용: 로그인 + 활성 계정 확인 */
 export async function requireProfile() {

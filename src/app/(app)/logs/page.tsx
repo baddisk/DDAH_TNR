@@ -44,7 +44,8 @@ const CHANNEL_EMOJI: Record<string, string> = {
 export default async function LogsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams
   const tab = pick(sp.tab) === 'all' ? 'all' : 'date'
-  const lookups = await fetchLookups()
+  // 조회 시작만 해 두고, 일지 쿼리와 병렬로 기다립니다. (하위 컴포넌트에서 Promise.all)
+  const lookupsPromise = fetchLookups()
 
   const dateParam = pick(sp.date)
   const dateKey = isValidDateKey(dateParam) ? dateParam : todayKeyKst()
@@ -84,9 +85,9 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
       </div>
 
       {tab === 'all' ? (
-        <AllLogs sp={sp} lookups={lookups} />
+        <AllLogs sp={sp} lookupsPromise={lookupsPromise} />
       ) : (
-        <DayLogs dateKey={dateKey} lookups={lookups} />
+        <DayLogs dateKey={dateKey} lookupsPromise={lookupsPromise} />
       )}
     </div>
   )
@@ -96,12 +97,13 @@ export default async function LogsPage({ searchParams }: { searchParams: Promise
    날짜별 보기
    ============================================================ */
 
-async function DayLogs({ dateKey, lookups }: { dateKey: string; lookups: Lookups }) {
+async function DayLogs({ dateKey, lookupsPromise }: { dateKey: string; lookupsPromise: Promise<Lookups> }) {
   const supabase = await createClient()
   const todayKey = todayKeyKst()
   const range = kstDayRange(dateKey)
 
-  const [logsRes, noteRes] = await Promise.all([
+  const [lookups, logsRes, noteRes] = await Promise.all([
+    lookupsPromise,
     supabase
       .from('contact_logs')
       .select('*')
@@ -180,7 +182,7 @@ async function DayLogs({ dateKey, lookups }: { dateKey: string; lookups: Lookups
 
 const PAGE_SIZE = 20
 
-async function AllLogs({ sp, lookups }: { sp: SP; lookups: Lookups }) {
+async function AllLogs({ sp, lookupsPromise }: { sp: SP; lookupsPromise: Promise<Lookups> }) {
   const supabase = await createClient()
 
   const q = pick(sp.q).trim()
@@ -244,9 +246,10 @@ async function AllLogs({ sp, lookups }: { sp: SP; lookups: Lookups }) {
   if (to) qb = qb.lt('occurred_at', kstDayRange(to).end)
 
   const fromIdx = (page - 1) * PAGE_SIZE
-  const { data, count, error } = await qb
-    .order('occurred_at', { ascending: false })
-    .range(fromIdx, fromIdx + PAGE_SIZE - 1)
+  const [lookups, { data, count, error }] = await Promise.all([
+    lookupsPromise,
+    qb.order('occurred_at', { ascending: false }).range(fromIdx, fromIdx + PAGE_SIZE - 1),
+  ])
 
   const logs = (data ?? []) as ContactLog[]
   const total = count ?? 0

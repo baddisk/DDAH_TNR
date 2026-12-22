@@ -87,7 +87,8 @@ tnr-app/
 ### 4-1. Supabase 프로젝트 만들기
 
 1. supabase.com 에서 **New project** 를 만듭니다.
-2. Region 은 **Northeast Asia (Seoul)** 를 권장합니다.
+2. Region 은 **Vercel 함수 리전과 가까운 곳**을 고릅니다. 이 저장소의 `vercel.json` 은 Vercel 함수를 **Mumbai (`bom1`, AWS ap-south-1)** 에 배치하도록 설정되어 있습니다.
+   - 현재 운영 중인 프로젝트도 Mumbai 리전입니다. Supabase 를 다른 리전에 만들었다면 `vercel.json` 의 `"regions"` 를 맞춰 바꾸세요. (Seoul `icn1`, Tokyo `hnd1`, Singapore `sin1`, Frankfurt `fra1`, N. Virginia `iad1`)
 3. 데이터베이스 비밀번호는 안전한 곳에 따로 보관하세요.
 
 ### 4-2. 데이터베이스 스키마 실행
@@ -192,6 +193,17 @@ Supabase 무료 플랜은 **7일간 활동이 없으면 프로젝트를 일시�
   `SUPABASE_URL`, `SUPABASE_ANON_KEY` 두 개의 저장소 시크릿을 등록하면 매일 오전 9시 20분(KST)에 가벼운 핑을 보냅니다.
   (GitHub Actions 의 예약 작업은 저장소에 60일간 커밋이 없으면 자동 비활성화될 수 있습니다)
 - 일시정지된 경우 Supabase 대시보드에서 **Restore project** 를 누르면 됩니다.
+
+### 5-5. 성능 설정 (이미 적용됨)
+
+- **함수 리전 = DB 리전**: `vercel.json` 의 `"regions": ["bom1"]` 로 Vercel 함수를 Supabase DB 와 같은 Mumbai 에서 실행합니다. 기본값(미국 `iad1`)이면 DB 쿼리마다 대륙을 왕복해 체감 속도가 크게 느려집니다.
+  - 배포 후 `curl.exe -I https://<주소>/login` 의 `x-vercel-id` 가 `icn1::bom1::...` 처럼 함수 리전이 `bom1` 인지 확인할 수 있습니다. (대시보드 **Settings → Functions → Function Regions** 에서도 확인)
+  - Supabase 프로젝트를 다른 리전으로 옮기면 `vercel.json` 의 리전 코드도 함께 바꿔야 합니다.
+- **인증 왕복 제거**: 미들웨어·서버 컴포넌트는 `auth.getUser()` 대신 `auth.getClaims()` 로 JWT 를 JWKS 로컬 검증합니다. (비대칭 서명 키를 쓰는 Supabase 프로젝트에서 Auth 서버 왕복이 사라짐)
+- **요청 단위 중복 제거**: `getAuthState`·`getProfileById`·`getSession`·`fetchSettings` 를 React `cache()` 로 감싸 레이아웃과 페이지가 같은 데이터를 두 번 조회하지 않습니다.
+- **병렬 조회**: 레이아웃·대시보드·일지·TNR·검색·설정 페이지의 독립 쿼리를 `Promise.all` 로 묶었습니다.
+- **체감 속도**: `src/app/(app)/loading.tsx` 스켈레톤으로 페이지 이동 시 즉시 반응하고, `next.config.ts` 의 `staleTimes`(dynamic 30초)로 최근 페이지 재방문을 캐시합니다. 서버 액션에서 `revalidatePath` 를 호출하면 캐시가 무효화됩니다.
+- Vercel Hobby 는 일정 시간 요청이 없으면 함수가 잠들어 첫 요청이 0.5~1초 정도 느릴 수 있습니다. (무료 플랜의 콜드 스타트로, 두 번째 요청부터는 빨라집니다)
 
 ---
 

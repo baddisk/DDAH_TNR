@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { requireProfile } from '@/lib/auth'
-import { fetchLookups } from '@/lib/queries'
+import { fetchLookups, type Lookups } from '@/lib/queries'
 import {
   fmtDateTime,
   maskPhone,
@@ -37,17 +37,15 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   let logs: ContactLog[] = []
   let cases: TnrCase[] = []
   let traps: Trap[] = []
-
-  const lookups = await fetchLookups()
-  const profileMap = new Map(lookups.profiles.map((p) => [p.id, p]))
-  const caseMap = new Map(lookups.cases.map((c) => [c.id, c]))
+  let lookups: Lookups
 
   if (q) {
     const logParts = [`content.ilike.%${q}%`, `contact_name.ilike.%${q}%`]
     if (digits) logParts.push(`phone_digits.ilike.%${digits}%`)
     else if (/^[\d-]+$/.test(q)) logParts.push(`contact_phone.ilike.%${q}%`)
 
-    const [logsRes, casesRes, trapsRes] = await Promise.all([
+    const [lookupsRes, logsRes, casesRes, trapsRes] = await Promise.all([
+      fetchLookups(),
       supabase
         .from('contact_logs')
         .select('*')
@@ -87,11 +85,16 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         .limit(30),
     ])
 
+    lookups = lookupsRes
     logs = (logsRes.data ?? []) as ContactLog[]
     cases = (casesRes.data ?? []) as TnrCase[]
     traps = (trapsRes.data ?? []) as Trap[]
+  } else {
+    lookups = await fetchLookups()
   }
 
+  const profileMap = new Map(lookups.profiles.map((p) => [p.id, p]))
+  const caseMap = new Map(lookups.cases.map((c) => [c.id, c]))
   const total = logs.length + cases.length + traps.length
 
   return (

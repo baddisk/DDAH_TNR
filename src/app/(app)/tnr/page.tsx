@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { requireProfile } from '@/lib/auth'
 import { fetchLookups } from '@/lib/queries'
+import { createClient } from '@/lib/supabase/server'
 import {
   CASE_TABS,
   isOpenCase,
@@ -27,8 +28,7 @@ function pick(v: string | string[] | undefined): string {
 
 export default async function TnrListPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams
-  const { supabase } = await requireProfile()
-  const lookups = await fetchLookups()
+  const supabase = await createClient()
 
   const tabParam = pick(sp.tab)
   const tab = CASE_TABS.find((t) => t.key === tabParam) ?? CASE_TABS[0]
@@ -37,12 +37,17 @@ export default async function TnrListPage({ searchParams }: { searchParams: Prom
   const from = isValidDateKey(pick(sp.from)) ? pick(sp.from) : ''
   const to = isValidDateKey(pick(sp.to)) ? pick(sp.to) : ''
 
-  const { data, error } = await supabase
-    .from('tnr_cases')
-    .select('*')
-    .is('deleted_at', null)
-    .order('created_at', { ascending: false })
-    .limit(500)
+  // 프로필(캐시 공유)·lookups·TNR 목록을 한 번에 병렬 조회
+  const [, lookups, { data, error }] = await Promise.all([
+    requireProfile(),
+    fetchLookups(),
+    supabase
+      .from('tnr_cases')
+      .select('*')
+      .is('deleted_at', null)
+      .order('created_at', { ascending: false })
+      .limit(500),
+  ])
   const allCases = (data ?? []) as TnrCase[]
 
   const profileMap = new Map(lookups.profiles.map((p) => [p.id, p]))

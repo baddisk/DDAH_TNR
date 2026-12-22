@@ -39,21 +39,15 @@ export default async function SettingsPage() {
   const { supabase, profile, user } = await requireProfile()
   const isAdmin = profile.role === 'admin'
 
-  const [settings, profiles, allHospitals] = await Promise.all([
+  const [settings, profiles, allHospitals, auditsRes] = await Promise.all([
     fetchSettings(),
     fetchProfiles(),
     fetchAllHospitals(),
+    isAdmin
+      ? supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(50)
+      : Promise.resolve({ data: [] as AuditLog[], error: null }),
   ])
-
-  let audits: AuditLog[] = []
-  if (isAdmin) {
-    const { data } = await supabase
-      .from('audit_logs')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(50)
-    audits = (data ?? []) as AuditLog[]
-  }
+  const audits = (auditsRes.data ?? []) as AuditLog[]
 
   const hospitals = allHospitals.filter((h) => !h.deleted_at)
   const profileMap = new Map(profiles.map((p) => [p.id, p.name]))

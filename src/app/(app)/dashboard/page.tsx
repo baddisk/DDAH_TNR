@@ -48,7 +48,7 @@ export default async function DashboardPage() {
   const todayKey = kstDateKey(now)
   const range = kstDayRange(todayKey)
 
-  const [lookups, overdueRaw, todayRaw, traps, recentLogsRes, unresolvedRes] = await Promise.all([
+  const [lookups, overdueRaw, todayRaw, traps, recentLogsRes, unresolvedRes, checkEventsRes] = await Promise.all([
     fetchLookups(),
     fetchOverdueEvents(nowIso, 30),
     fetchEventsInRange(range.start, range.end),
@@ -64,6 +64,13 @@ export default async function DashboardPage() {
       .select('id', { count: 'exact', head: true })
       .is('deleted_at', null)
       .eq('status', '미처리'),
+    supabase
+      .from('events')
+      .select('*')
+      .eq('status', '예정')
+      .eq('type', '점검·수거')
+      .order('starts_at', { ascending: true })
+      .limit(500),
   ])
 
   const overdue = enrichEvents(overdueRaw, lookups)
@@ -76,19 +83,12 @@ export default async function DashboardPage() {
   // 설치 중(현장 설치 + 회수·운반 중) 포획틀
   const activeTraps = traps.filter((t) => t.status === '설치됨' || t.status === '회수·운반 중')
   const availableTrapsCount = traps.filter((t) => t.status === '사용 가능').length
-  const activeTrapIds = activeTraps.map((t) => t.id)
+  const activeTrapIds = new Set(activeTraps.map((t) => t.id))
 
-  let checkEvents: AppEvent[] = []
-  if (activeTrapIds.length > 0) {
-    const { data } = await supabase
-      .from('events')
-      .select('*')
-      .in('trap_id', activeTrapIds)
-      .eq('status', '예정')
-      .eq('type', '점검·수거')
-      .order('starts_at', { ascending: true })
-    checkEvents = (data ?? []) as AppEvent[]
-  }
+  // 설치 중 포획틀의 다음 점검 일정 (초기 병렬 조회 결과에서 필터)
+  const checkEvents = ((checkEventsRes.data ?? []) as AppEvent[]).filter(
+    (e) => e.trap_id && activeTrapIds.has(e.trap_id),
+  )
 
   const caseMap = new Map(lookups.cases.map((c) => [c.id, c]))
   const trapRows = activeTraps

@@ -24,15 +24,20 @@ export async function middleware(request: NextRequest) {
     },
   })
 
-  // 세션 갱신 (getUser 를 호출해야 토큰이 갱신됩니다)
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // 세션 확인·갱신: getClaims 는 JWKS 로 JWT 를 로컬 검증해 Auth 서버 왕복을 줄입니다.
+  // (토큰이 만료되면 내부에서 자동으로 refresh 하고, setAll 로 쿠키를 갱신합니다)
+  let claims: { sub?: string } | null = null
+  try {
+    const { data } = await supabase.auth.getClaims()
+    claims = data?.claims ?? null
+  } catch {
+    claims = null
+  }
 
   const path = request.nextUrl.pathname
   const isPublic = PUBLIC_PATHS.includes(path) || path.startsWith('/api/cron')
 
-  if (!user && !isPublic) {
+  if (!claims && !isPublic) {
     const redirectUrl = request.nextUrl.clone()
     redirectUrl.pathname = '/login'
     redirectUrl.search = ''
@@ -40,7 +45,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(redirectUrl)
   }
 
-  if (user && (path === '/login' || path === '/forgot-password')) {
+  if (claims && (path === '/login' || path === '/forgot-password')) {
     const redirectUrl = request.nextUrl.clone()
     redirectUrl.pathname = '/dashboard'
     redirectUrl.search = ''

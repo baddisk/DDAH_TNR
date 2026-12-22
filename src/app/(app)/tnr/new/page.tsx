@@ -18,7 +18,8 @@ function pick(v: string | string[] | undefined): string {
 export default async function NewCasePage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams
   const { supabase, profile } = await requireProfile()
-  const lookups = await fetchLookups()
+  // 조건부 조회(일지에서 만들기·복사)와 병렬로 진행하고 렌더 직전에 기다립니다.
+  const lookupsPromise = fetchLookups()
 
   const defaultPlanned = `${addDaysKey(todayKeyKst(), 1)}T10:00`
   const initial: CaseFormValues = {
@@ -84,6 +85,8 @@ export default async function NewCasePage({ searchParams }: { searchParams: Prom
       cancelHref = `/tnr/${c.id}`
     }
   }
+
+  const lookups = await lookupsPromise
 
   return (
     <div className="mx-auto max-w-2xl">

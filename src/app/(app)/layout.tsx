@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { isSupabaseConfigured } from '@/lib/supabase/server'
-import { getSession } from '@/lib/auth'
+import { getAuthState, getProfileById } from '@/lib/auth'
 import { fetchSettings } from '@/lib/queries'
 import { AppShell } from '@/components/AppShell'
 import { LogoMark } from '@/components/ui'
@@ -10,15 +10,12 @@ import type { Profile } from '@/lib/types'
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   if (!isSupabaseConfigured()) redirect('/setup')
 
-  const session = await getSession()
-  if (!session.user) redirect('/login')
+  const { supabase, user } = await getAuthState()
+  if (!user) redirect('/login')
 
-  const { supabase, profile } = session
-  if (!profile || !profile.active) {
-    return <BlockedScreen profile={profile} />
-  }
-
-  const [settings, overdue] = await Promise.all([
+  // 프로필·설정·기한 지남 건수를 한 번에 병렬 조회 (프로필은 페이지의 requireProfile 과 캐시 공유)
+  const [profile, settings, overdue] = await Promise.all([
+    getProfileById(user.id),
     fetchSettings(),
     supabase
       .from('events')
@@ -26,6 +23,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       .eq('status', '예정')
       .lt('starts_at', new Date().toISOString()),
   ])
+
+  if (!profile || !profile.active) {
+    return <BlockedScreen profile={profile} />
+  }
 
   return (
     <AppShell

@@ -48,7 +48,7 @@ export default async function LogDetailPage({ params }: { params: Promise<{ id: 
 
   const { supabase, profile } = await requireProfile()
 
-  const [logRes, lookups, auditRes] = await Promise.all([
+  const [logRes, lookups, auditRes, eventsRes] = await Promise.all([
     supabase.from('contact_logs').select('*').eq('id', id).is('deleted_at', null).maybeSingle(),
     fetchLookups(),
     supabase
@@ -58,32 +58,31 @@ export default async function LogDetailPage({ params }: { params: Promise<{ id: 
       .eq('record_id', id)
       .order('created_at', { ascending: true })
       .limit(20),
+    supabase
+      .from('events')
+      .select('*')
+      .eq('log_id', id)
+      .order('starts_at', { ascending: true }),
   ])
 
   const log = logRes.data as ContactLog | null
   if (!log) notFound()
 
-  const [eventsRes, relatedRes] = await Promise.all([
-    supabase
-      .from('events')
+  // 같은 전화번호·같은 TNR 건의 이전 일지 (원문의 전화번호/건 정보가 필요해 두 번째 단계에서 조회)
+  const relatedRes = await (() => {
+    const parts: string[] = []
+    if (log.phone_digits && /^\d+$/.test(log.phone_digits)) parts.push(`phone_digits.eq.${log.phone_digits}`)
+    if (log.case_id) parts.push(`case_id.eq.${log.case_id}`)
+    if (parts.length === 0) return Promise.resolve({ data: [] as ContactLog[] })
+    return supabase
+      .from('contact_logs')
       .select('*')
-      .eq('log_id', log.id)
-      .order('starts_at', { ascending: true }),
-    (() => {
-      const parts: string[] = []
-      if (log.phone_digits && /^\d+$/.test(log.phone_digits)) parts.push(`phone_digits.eq.${log.phone_digits}`)
-      if (log.case_id) parts.push(`case_id.eq.${log.case_id}`)
-      if (parts.length === 0) return Promise.resolve({ data: [] as ContactLog[] })
-      return supabase
-        .from('contact_logs')
-        .select('*')
-        .is('deleted_at', null)
-        .neq('id', log.id)
-        .or(parts.join(','))
-        .order('occurred_at', { ascending: false })
-        .limit(8)
-    })(),
-  ])
+      .is('deleted_at', null)
+      .neq('id', log.id)
+      .or(parts.join(','))
+      .order('occurred_at', { ascending: false })
+      .limit(8)
+  })()
 
   const events = (eventsRes.data ?? []) as AppEvent[]
   const relatedLogs = (relatedRes.data ?? []) as ContactLog[]

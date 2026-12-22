@@ -26,7 +26,8 @@ function pick(v: string | string[] | undefined): string {
 export default async function NewLogPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams
   const { supabase, profile } = await requireProfile()
-  const lookups = await fetchLookups()
+  // 조건부 조회(연결 건·후속 일정)와 병렬로 진행하고 렌더 직전에 기다립니다.
+  const lookupsPromise = fetchLookups()
 
   const now = new Date()
   const todayKey = todayKeyKst()
@@ -120,6 +121,8 @@ export default async function NewLogPage({ searchParams }: { searchParams: Promi
       }
     }
   }
+
+  const lookups = await lookupsPromise
 
   if (!lookups.profiles.some((p) => p.id === profile.id)) {
     // 방어용 (보통 발생하지 않음)

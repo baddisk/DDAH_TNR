@@ -1,3 +1,4 @@
+import { cache } from 'react'
 import { createClient } from './supabase/server'
 import { DEFAULT_SETTINGS } from './constants'
 import type {
@@ -49,11 +50,12 @@ export async function fetchTraps(): Promise<Trap[]> {
   return (data ?? []) as Trap[]
 }
 
-export async function fetchSettings(): Promise<AppSettings> {
+/** 요청 단위 캐시: 레이아웃과 페이지가 같은 설정을 두 번 조회하지 않습니다. */
+export const fetchSettings = cache(async (): Promise<AppSettings> => {
   const supabase = await createClient()
   const { data } = await supabase.from('app_settings').select('*').eq('id', 1).maybeSingle()
   return { ...DEFAULT_SETTINGS, ...((data as Partial<AppSettings> | null) ?? {}) } as AppSettings
-}
+})
 
 /** 모든 미삭제 TNR 건의 가벼운 목록 (조인·표시용) */
 export async function fetchCaseLites(): Promise<CaseLite[]> {
